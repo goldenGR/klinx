@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <stdnoreturn.h>
 #include <limine.h>
+#include "cpu/cpu.h"
+#include "graphics/graphics.h"
+#include "fat/fat.h"
 
 // Set the base revision to 6, this is recommended as this is the latest base
 // revision described by the Limine boot protocol specification. See
@@ -36,60 +39,119 @@ static noreturn void hcf(void) {
     }
 }
 
-// Scale an 8-bit colour channel value to the size the framebuffer gives the
-// channel and move it into place within a pixel.
-static uint32_t fb_channel(uint8_t value, uint8_t mask_size, uint8_t mask_shift) {
-    uint64_t max = ((uint64_t)1 << mask_size) - 1;
-    return (uint32_t)((value * max / 255) << mask_shift);
+void panickHandler(const char *reason)
+{
+    struct limine_framebuffer *fb = framebuffer_request.response->framebuffers[0];
+
+    // 1. Paint the title strip black (rows 90 to 149)
+    uint32_t *pixels = fb->address;
+    for (size_t y = 40; y < 100; y++)
+        for (size_t x = 90; x < fb->width/2; x++)
+            pixels[y * (fb->pitch / 4) + x] = 20;   // pitch is in BYTES, a pixel is 4
+
+    // 2. Redraw it, now sad
+    fb_drawString("Klinx v1 ;<", 0, 255, 88, 90, 40, 8);
+
+    fb_drawString("KERNEL PANICK!!!", 255, 0, 0, 0, 220, 4);
+    fb_drawString(reason,             255, 0, 0, 0, 260, 4);
 }
 
-// Build a pixel from 8-bit red, green, and blue values following the channel
-// layout of the framebuffer.
-static uint32_t fb_pixel(struct limine_framebuffer *fb, uint8_t red, uint8_t green, uint8_t blue) {
-    return fb_channel(red, fb->red_mask_size, fb->red_mask_shift)
-         | fb_channel(green, fb->green_mask_size, fb->green_mask_shift)
-         | fb_channel(blue, fb->blue_mask_size, fb->blue_mask_shift);
+void on_fault(const char *msg)
+{
+    fb_drawString(msg, 255, 200, 0, 90, 320, 4);
 }
 
-// Print a nice pattern to a framebuffer as an example.
-static void fb_pattern(struct limine_framebuffer *fb) {
-    volatile uint32_t *fb_ptr = fb->address;
-    for (size_t y = 0; y < fb->height; y++) {
-        for (size_t x = 0; x < fb->width; x++) {
-            uint8_t blue = x * 255 / fb->width;
-            uint8_t green = y * 255 / fb->height;
-            fb_ptr[y * (fb->pitch / 4) + x] = fb_pixel(fb, 0, green, blue);
-        }
-    }
+static const char keymap[] =
+    "\0\0" "1234567890-="
+    "\0\0" "qwertyuiop[]" 
+    "\0\0" "asdfghjkl;'`"  
+    "\0"   "\\zxcvbnm,./"   
+    "\0\0\0" " ";             
+
+char to_char(uint8_t sc)
+{
+    if (sc < sizeof(keymap)) return keymap[sc];
+    return 0;
 }
 
-// The following will be our kernel's entry point. If renaming kmain() to
-// something else, make sure to change the linker script accordingly.
+void on_key(uint8_t scancode)
+{
+    if (scancode & 0x80) return;    // key released (or a reply like FA): ignore
+
+    char c = to_char(scancode);
+    if (c == 0) return;
+    // if (c == 0){
+    //     //Trigger kernel panick, lol
+    //     volatile int a = 10;
+    //     volatile int b = 0;
+    //     volatile int c = a / b;
+    // }
+    static int x = 90;
+    char text[2] = { c, '\0' };
+
+    fb_drawString(text, 255, 255, 255, x, 400, 4);
+    x += 32;                        // adjust if letters overlap
+}
+
+void print_hex(uint64_t value, int y)
+{
+    char text[17];
+    for (int i = 0; i < 16; i++)
+        text[15 - i] = "0123456789ABCDEF"[(value >> (i * 4)) & 0xF];
+    text[16] = '\0';
+
+    fb_drawString(text, 255, 255, 255, 90, y, 3);
+}
+
 void kmain(void) {
-    // Ensure the bootloader actually understands our base revision (see spec).
     if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision) == false) {
         hcf();
     }
 
-    // Ensure we got a framebuffer.
     if (framebuffer_request.response == NULL
      || framebuffer_request.response->framebuffer_count < 1) {
         hcf();
     }
 
-    // Print the pattern to every framebuffer.
+    struct limine_framebuffer *framebuffer = framebuffer_request.response->framebuffers[0];
+
+    if (framebuffer->memory_model != LIMINE_FRAMEBUFFER_RGB || framebuffer->bpp != 32) {
+        hcf();
+    }
+
+    initGraphics(framebuffer);
+
+    init_gdt();
+    init_idt();
+    init_pic();
+
+    init_keyboard();
+
+    const uint8_t *image = createDiskImage();
+    if(image != NULL){
+        readBpb(image);
+    }
+
+    //Trigger kernel panick, lol
+    // volatile int a = 10;
+    // volatile int b = 0;
+    // volatile int c = a / b;
+
     for (size_t i = 0; i < framebuffer_request.response->framebuffer_count; i++) {
         struct limine_framebuffer *framebuffer = framebuffer_request.response->framebuffers[i];
 
-        // Ensure the framebuffer has 32-bit RGB pixels, the only kind we
-        // handle.
         if (framebuffer->memory_model != LIMINE_FRAMEBUFFER_RGB || framebuffer->bpp != 32) {
             hcf();
         }
 
-        fb_pattern(framebuffer);
+        //fb_drawPixel(framebuffer, 0, 255, 88, 90, 90, 16);
+        fb_drawString("Klinx v1 ;>", 0, 255, 88, 90, 40, 8);
+        fb_drawString("Clean - Just clean", 0, 255, 88, 100, 110, 4);
+        fb_drawRect(0, 255, 88, 70, 10, 900, 800);
     }
 
-    // We're done, just hang...
-    hcf();
-}
+    poll_keyboard();
+    // asm volatile ("sti"); 
+    // debug_keyboard();
+    //for (;;) asm volatile ("hlt");  
+}                                       

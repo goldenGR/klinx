@@ -93,6 +93,10 @@ override CFLAGS += \
     -mno-red-zone \
     -mcmodel=kernel
 
+# User flags
+override CFLAGS += \
+    -Isrc/graphics
+
 # Internal C preprocessor flags that should not be changed by the user.
 override CPPFLAGS := \
     -nostdinc \

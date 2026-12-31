@@ -12,10 +12,10 @@ QEMU_CPU :=
 # block below if the kernel does not support xHCI/USB and wants legacy
 # PS/2 keyboard and mouse instead.
 #QEMU_DEVICES :=
-QEMU_DEVICES := \
-    -device qemu-xhci \
-    -device usb-kbd \
-    -device usb-mouse
+# QEMU_DEVICES := \
+#     -device qemu-xhci \
+#     -device usb-kbd \
+#     -device usb-mouse
 
 override QEMUFLAGS := \
     $(QEMU_MACHINE) \
@@ -136,6 +136,7 @@ $(IMAGE_NAME).iso: limine-binary/limine kernel
 	rm -rf iso_root
 	mkdir -p iso_root/boot
 	cp kernel/bin/kernel iso_root/boot/
+	cp fat.img iso_root/boot/
 	mkdir -p iso_root/boot/limine
 	cp limine.conf limine-binary/limine-bios.sys limine-binary/limine-bios-cd.bin limine-binary/limine-uefi-cd.bin iso_root/boot/limine/
 	mkdir -p iso_root/EFI/BOOT
