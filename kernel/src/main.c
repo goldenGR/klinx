@@ -129,7 +129,7 @@ void kmain(void) {
 
     const uint8_t *image = createDiskImage();
     if(image != NULL){
-        readBpb(image);
+        fat_ls(image);
     }
 
     //Trigger kernel panick, lol
@@ -146,7 +146,7 @@ void kmain(void) {
 
         //fb_drawPixel(framebuffer, 0, 255, 88, 90, 90, 16);
         fb_drawString("Klinx v1 ;>", 0, 255, 88, 90, 40, 8);
-        fb_drawString("Clean - Just clean", 0, 255, 88, 100, 110, 4);
+        fb_drawString("Clean ~ Just clean", 0, 255, 88, 100, 110, 4);
         fb_drawRect(0, 255, 88, 70, 10, 900, 800);
     }
 
